@@ -1,0 +1,53 @@
+# 2026-12-18: Qwen4-35B-A3B IQ8R-V4 + DFlash2 + runtime uncensoring control vector (radiance 2.9.0).
+name: ${NAME:-radiance-qwen4}
+configs:
+  radiance_cfg:
+    content: |
+      server:
+        host: "127.0.0.1"
+        port: ${PORT:-8000}
+      memory:
+        gpu-headroom-mib: ${GPUHEAD:-96}
+        host-headroom-mib: ${HOSTHEAD:-4096}
+        queue-reserve: 2
+      scheduler:
+        load-timeout: 600s
+        warm-up: true
+      models:
+        qwen4-35b-a3b-uncensored:
+          model: /models/${RADFILE:-qwen4-35b-a3b-iq8r-v4-df2-1215.rad}
+          aliases: ["qwen4", "qwen4-35b", "qwen4-uncensored"]
+          tp: ${TP:-2}
+          tp-wire: ${WIRE:-exact}
+          max-num-seqs: ${SEQS:-8}
+          max-model-len: ${MAXLEN:-262144}
+          ngram-placement: ${NGRAM:-ram}
+          vision-tower-placement: ${VISION:-ram}
+          kv-cache-dtype: ${KVDT:-i8}
+          checkpoint-slots: 32
+          num-speculative-tokens: ${NSPEC:-3}
+          control-vector: "on"
+          control-vector-file: /models/qwen4-35b-a3b-qwen4exp-2048-40-control-vector.gguf
+          pin: true
+services:
+  radiance:
+    image: stilldeadcode/radiance:2.9.0
+    container_name: ${NAME:-radiance-qwen4}
+    restart: "no"
+    init: true
+    network_mode: host
+    user: "1000:1000"
+    devices: [/dev/kfd, /dev/dri]
+    group_add: ["992", "44"]
+    security_opt: [seccomp=unconfined]
+    ulimits: { memlock: -1 }
+    environment:
+      HIP_VISIBLE_DEVICES: "${GPUS:-1,3}"
+      HIP_FORCE_DEV_KERNARG: "1"
+    volumes:
+      - ${MODELDIR:-/home/mkoniu/models/qwen4-35b-a3b/radiance-iq8r-v4}:/models:ro
+    configs:
+      - source: radiance_cfg
+        target: /etc/radiance/radiance.yaml
+    stop_grace_period: 30s
+    command: --config /etc/radiance/radiance.yaml

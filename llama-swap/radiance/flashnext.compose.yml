@@ -1,0 +1,62 @@
+# 2026-12-18: Upgraded to stilldeadcode/radiance:2.9.0 (YAML config + IQR-V4 container).
+# Previous 1.13.0 compose backed up as flashnext.compose.yml.bak-20261218-radiance113.
+name: ${NAME:-radiance-flashnext}
+configs:
+  radiance_cfg:
+    content: |
+      server:
+        host: "127.0.0.1"
+        port: ${PORT:-8000}
+      memory:
+        gpu-headroom-mib: ${GPUHEAD:-96}
+        host-headroom-mib: ${HOSTHEAD:-4096}
+        queue-reserve: 2
+      scheduler:
+        load-timeout: 600s
+        warm-up: true
+      models:
+        qwen3.8-flash-next-uncensored:
+          model: /models/${RADFILE:-qwen3.8-next-flash-uncensored-iqr-v4.rad}
+          aliases: ["uncensored", "qwen3.8", "qwen38", "qwen3.8-flash-next", "smartest", "qwen3.8-flash-next-uncensored-2", "uncensored-2", "qwen3.8-2", "qwen38-2", "qwen3.8-flash-next-2"]
+          tp: ${TP:-2}
+          tp-wire: ${WIRE:-exact}
+          max-num-seqs: ${SEQS:-2}
+          max-model-len: ${MAXLEN:-200000}
+          placement: expert_tiered
+          vision-tower-placement: ${VISION:-ram}
+          ngram-placement: ${NGRAM:-ram}
+          host-pool-mib: ${HOSTPOOL:-8192}
+          kv-cache-dtype: ${KVDT:-bf16}
+          kv-resident: ${KVRES:-0}
+          num-speculative-tokens: ${NSPEC:-6}
+          draft-window: ${DWIN:-adaptive}
+          draft-coupling: "on"
+          draft-hybrid: "${DHYB:-on}"
+          max-num-batched-tokens: ${MBT:-8192}
+          prefill-span: ${PSPAN:-4}
+          prefill-span-min: ${PSMIN:-0}
+          prefill-span-pass: ${PSPASS:-step}
+          pin: true
+services:
+  radiance:
+    image: stilldeadcode/radiance:2.9.0
+    container_name: ${NAME:-radiance-flashnext}
+    restart: "no"
+    init: true
+    network_mode: host
+    user: "1000:1000"
+    devices: [/dev/kfd, /dev/dri]
+    group_add: ["992", "44"]
+    security_opt: [seccomp=unconfined]
+    ulimits: { memlock: -1 }
+    environment:
+      HIP_VISIBLE_DEVICES: "${GPUS:-0,1}"
+      HIP_FORCE_DEV_KERNARG: "1"
+    volumes:
+      - ${MODELDIR:-/home/mkoniu/models/qwen3.8-flash-next-uncensored/radiance-iqr-v4}:/models:ro
+      - /home/mkoniu/radiance-engine/deploy/chat-templates:/chat-templates:ro
+    configs:
+      - source: radiance_cfg
+        target: /etc/radiance/radiance.yaml
+    stop_grace_period: 60s
+    command: --config /etc/radiance/radiance.yaml

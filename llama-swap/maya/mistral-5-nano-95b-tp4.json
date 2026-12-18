@@ -1,0 +1,27 @@
+{
+  "exe": "/home/mkoniu/project-maya/build-gfx1201/maya-nemochonk",
+  "cwd": "/home/mkoniu/project-maya",
+  "tokenizer": "/home/mkoniu/models/mistral-5-nano-95b-uncensored/tokenizer",
+  "model_name": "mistral-5-nano-95b-uncensored",
+  "args": [
+    "--serve",
+    "--model", "/home/mkoniu/models/mistral-5-nano-95b-uncensored/NemoChonk-Nano-95B-A7B-Heretic-MXFP4_MOE-00001-of-00002.gguf",
+    "--mtp", "/home/mkoniu/models/mistral-5-nano-95b-uncensored/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+    "--backend", "hip",
+    "--gpus", "0,2,1,3",
+    "--max-context", "262144",
+    "--kv", "q8",
+    "--prefill-chunk", "2048",
+    "--drafting", "mtp+lookup"
+  ],
+  "env": {
+    "HIP_VISIBLE_DEVICES": "0,1,2,3",
+    "HIP_FORCE_DEV_KERNARG": "1",
+    "MAYA_NC_TP": "1",
+    "MAYA_NC_GRAPH": "1",
+    "MAYA_NC_MTP_GRAPH": "1",
+    "MAYA_NC_AR_F16": "1",
+    "MAYA_NC_AR_P2P": "0",
+    "MAYA_NC_PREFILL_AR_I8": "1"
+  }
+}

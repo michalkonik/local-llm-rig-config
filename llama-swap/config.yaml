@@ -1,0 +1,296 @@
+# llama-swap - centralny widok i serwowanie modeli lokalnych
+#
+# WAZNE: kazdy model startuje TWOIM llama-server (build GGML_HIP=ON,
+# GPU_TARGETS=gfx1201). Zadnego obcego runtime'u - dzieki temu to, co serwujesz,
+# jest dokladnie tym, co mierzysz stelazem pomiarowym. Aktualny commit: 680a036
+# (przebudowany 28 IX 2026, poprzednio 987498f -- patrz TECHNIKA.md).
+#
+# Przeglad i optymalizacja: 30 IX 2026. Poprzednia wersja:
+# config.yaml.bak-20260930-przed-optymalizacja. Co sie zmienilo i dlaczego:
+#   * --agent dla KAZDEGO modelu (makro ${server}): wszystkie wbudowane narzedzia
+#     llama-server (read_file, file_glob_search, grep_search, exec_shell_command,
+#     write_file, edit_file, get_info) + proxy CORS dla serwerow MCP. Wywolania
+#     narzedzi przez API (OpenAI "tools") dzialaja przez --jinja (domyslnie wlaczone).
+#     UWAGA: exec_shell_command wykonuje polecenia jako mkoniu na tej maszynie, a
+#     llama-swap slucha na 0.0.0.0:8080 BEZ hasla -- kazdy w tej sieci LAN moze tego
+#     uzyc. Patrz sekcja "Bezpieczenstwo" w SERWOWANIE-MODELI.md.
+#   * -fa on (flash attention) jawnie: sprawdzone, ze wszystkie 8 modeli GPU dzialaja.
+#   * --ubatch-size dobrany POMIAREM dla kazdego modelu osobno (llama-bench, prompt
+#     4096 tokenow, 256/512/1024/2048/4096, 2 powtorzenia; zasada: najmniejsza
+#     wartosc w granicach 2 % od najlepszej -- wiekszy ubatch zjada VRAM na kontekst).
+#     Domyslne 512 nigdy nie bylo najlepsze: +3 % (qwen3-32b) do +57 % (qwen3-235b).
+#     Za duzy tez szkodzi: DeepSeek przy 4096 traci 58 % wzgledem 1024.
+#     --batch-size musi byc >= ubatch (domyslne 2048).
+#   * --ctx-size podniesione do natywnego maksimum modelu tam, gdzie miesci sie w VRAM
+#     przy 4 kartach (kazdy wpis sprawdzony zaladowaniem przez llama-swap).
+#
+# Domyslnie llama-swap trzyma JEDEN model naraz i przelacza na zadanie -- modele
+# nie dziela kart, bo nigdy nie dzialaja jednoczesnie. Kazdy wpis ma
+# HIP_VISIBLE_DEVICES ustawione na NAJMNIEJ kart, na ktorych model sie miesci:
+# wiecej kart przy -sm layer = wiecej przekazan miedzy kartami = wolniejsze
+# generowanie, a nie szybsze.
+#
+# UWAGA na skladnie: w llama-server/llama-cli --tensor-split pisze sie PRZECINKAMI
+# (1,1,1,1). W llama-bench -- UKOSNIKAMI (1/1/1/1), bo tam przecinek oznacza
+# "przetestuj kilka wartosci". To ta pomylka stala za "bledem llama-bench + dio".
+#
+# ttl = sekundy bezczynnosci, po ktorych model jest zwalniany i VRAM wraca.
+#
+# healthCheckTimeout: duze modele (dio) moga potrzebowac >120 s zanim /health
+# zwroci 200. 300 s zostawione celowo.
+healthCheckTimeout: 900
+#
+# 4 karty R9700 (30 IX 2026, rocminfo + amd-smi):
+#   0 = 0000:03:00.0 (x8), 1 = 0000:06:00.0 (x4), 2 = 0000:09:00.0 (x8), 3 = 0000:19:00.0 (x4).
+# iGPU Raphael (0000:1a:00.0) jest index 4. NIGDY nie wpisuj go do HIP_VISIBLE_DEVICES.
+
+macros:
+  server: "/home/mkoniu/llama.cpp/build/bin/llama-server --port ${PORT} --jinja --agent -fa on --ui-config-file /home/mkoniu/.config/llama-swap/ui-defaults.json"
+
+models:
+# FIX (2026-11-09): Fixed command blocks for radiance/vLLM models to pass variables correctly as arguments to run-compose.sh.
+
+  # Bielik 11B v3.0 (dense, polski). ubatch 2048: +8 % promptu vs 512.
+  # Narzedzia: wbudowany szablon Bielika NIE obsluguje "tools" (model odpowiadal
+  # zwyklym tekstem). Szablon Hermes-3 z JEDNA zmiana (spacja po <tool_call>, bo
+  # Bielik zawsze ja wstawia) -> wywolania narzedzi dzialaja, PL i EN, wieloetapowo.
+  # Ograniczenia (30 IX): tool_choice "required" konczy sie bledem llama.cpp
+  # ("Failed to initialize samplers") -- "auto" dziala; Bielik bywa nadgorliwy
+  # (wola narzedzie tez przy pytaniu "ile to 2+2"). Do agentow lepszy gpt-oss/qwen.
+  "bielik-11b":
+    name: "#4 Bielik 11B - Polish (llama.cpp Vulkan, 1 GPU)"
+    description: "Polish-language model (dense 11B, Q8_0) for Polish text. GPU 0. ~48 tok/s (37 at 14k ctx). 32k ctx. Starts in seconds. Unloads everything else."
+    cmd: |
+      /home/mkoniu/llama.cpp-b13435-vulkan/build/bin/llama-server --port ${PORT} --jinja --agent -fa on --ui-config-file /home/mkoniu/.config/llama-swap/ui/bielik-11b.json --tools all --mcp-servers-config /home/mkoniu/.config/llama-swap/tools/mcp-web.json --cors-origins http://192.168.0.39:8080,http://localhost:8080,http://127.0.0.1:8080
+      -m /home/mkoniu/models/bielik-11b/Bielik-11B-v3.0-Instruct.Q8_0.gguf
+      -ngl 999 --ctx-size 32768 --load-mode dio
+      --ubatch-size 2048
+      --chat-template-file /home/mkoniu/.config/llama-swap/templates/bielik-11b-tools.jinja
+    env:
+      - "GGML_VK_VISIBLE_DEVICES=0"
+    ttl: 600
+    aliases:
+      - "bielik"
+
+
+  # ---------------------------------------------------------------------------------------------
+  # Gemma 4 26B-A4B (27 X 2026). MoE ~4B aktywnych, Google, Apache 2.0. Artificial Analysis index 17
+  # (Qwen3.6-35B-A3B 18, gpt-oss-120b 12). Q8_0 (25 GiB, praktycznie bez strat) na JEDNEJ karcie, Vulkan.
+  # llama-bench, 1 karta: Vulkan tg128 99.6 (ROCm 84.7); Q6_K_XL tylko +4 % (103.4) -> zostaje Q8_0.
+  # Draft MTP (unsloth MTP/mtp-...-Q8_0.gguf, 0.43 GiB) + ngram-mod, bench_spec: srednio 169.9 tok/s
+  # (sam MTP 162.6), narzedzia 182-191, kod 158-203, proza 127-132.
+  # Karta 2 -> moze dzialac rownoczesnie z qwen3.6-35b-a3b (karta 1), patrz grupa "agents" na dole.
+  # Sampling = zalecenie Google (temp 1.0, top_p 0.95, top_k 64).
+  # Obrazy (28 X): --mmproj = projektor wizyjny (unsloth mmproj-F16.gguf, 1.1 GiB, F16 bo Vulkan).
+  # Gemma 4 26B-A4B czyta obrazy; audio NIE (tylko E2B/E4B). Opis: ~/Desktop/github_repos/llm-private-education/en/04-PICTURES-VIDEO-VOICE.md.
+  "gemma-4-26b-a4b":
+    name: "#3 Gemma 4 26B-A4B - 1 GPU (llama.cpp Vulkan)"
+    description: "Google MoE, good general/agent model on ONE card (GPU 2). Reads images. llama.cpp 77ea610 Vulkan: ~138-141 tok/s chat/code x1, ~94-97 each x2 (~194 total). 2 slots x 131k ctx. Starts in ~9 s. Unloads everything else."
+    cmd: |
+      /home/mkoniu/llama.cpp-b13435-vulkan/build/bin/llama-server --port ${PORT} --jinja --agent -fa on --ui-config-file /home/mkoniu/.config/llama-swap/ui/gemma-4-26b-a4b.json --tools all --mcp-servers-config /home/mkoniu/.config/llama-swap/tools/mcp-web.json --cors-origins http://192.168.0.39:8080,http://localhost:8080,http://127.0.0.1:8080
+      -m /home/mkoniu/models/gemma-4-26b-a4b/gemma-4-26B-A4B-it-Q8_0.gguf
+      --mmproj /home/mkoniu/models/gemma-4-26b-a4b/mmproj-F16.gguf
+      -md /home/mkoniu/models/gemma-4-26b-a4b/MTP/mtp-gemma-4-26B-A4B-it-Q8_0.gguf
+      --spec-type draft-mtp,ngram-mod --spec-draft-n-max 4
+      -ngl 999 --ctx-size 131072 --kv-unified --parallel 2 --batch-size 2048 --ubatch-size 2048
+      --temp 1.0 --top-p 0.95 --top-k 64 --min-p 0
+    env:
+      - "GGML_VK_VISIBLE_DEVICES=2"
+    ttl: 600
+    aliases:
+      - "gemma4"
+      - "gemma"
+
+# Grupy (27 X 2026). Domyslnie llama-swap trzyma jeden model naraz. Dwa modele agentowe z jednej karty
+# (qwen3.6 na karcie 1, gemma4 na karcie 2) moga byc zaladowane RAZEM (swap: false). exclusive: true =
+# zaladowanie modelu spoza grupy (np. qwen3.8, deepseek, pula x4 -- potrzebuja wszystkich kart) zwalnia grupe.
+
+  # ================================================================ MODELE W DOCKERZE (28 X 2026)
+  # llama-swap uruchamia je jak kazdy inny model: run-compose.sh startuje kontener, pokazuje jego log
+  # i usuwa kontener, gdy llama-swap zwalnia model. Kontenery slucha tylko na 127.0.0.1 (LAN -> :8080).
+  # Opis, pomiary i inne uklady: ~/Desktop/github_repos/llm-private-education/en/03-MODELS-AND-SERVING.md.
+
+
+  # Flagship uncensored model (orcarouter/Qwen3.8-Flash-Next-Uncensored), radiance .rad.
+  # 2026-12-13 (128 GB RAM upgrade): NGRAM=ram (+11-21% tok/s), VISION=ram (frees 856 MiB VRAM/card for experts),
+  # MAXLEN=200000 (2 full 200k bf16 sessions backed 100% in VRAM), KVRES=0, GPUHEAD=96, ttl=1800.
+  # Measured (bench_stream, vendor sampling): chat x1 ~177 tok/s, code16k x1 ~225 tok/s; ~70 GiB RAM.
+  # Co-runs with gpu23 group (qwen3.8-flash-next-uncensored-2, gemma-4-26b-a4b-pool, or qwen3.6-35b-a3b).
+  "qwen3.8-flash-next-uncensored":
+    name: "#1 Qwen3.8-Flash-Next Uncensored - flagship (radiance, 2 GPU)"
+    description: "Flagship uncensored model. Hard reasoning, coding, agents. Reads images. radiance 2.9.0 IQR-V4 GPU 0+2 (dual x8), NGRAM=ram, KVDT=i8, adaptive draft+hybrid, ~199-223 chat / ~242-261 code tok/s (379-393 x2), 200k ctx (2 slots). ~66 GB RAM. Co-runs with gpu13 models."
+    cmd: |
+      /home/mkoniu/.config/llama-swap/vllm/run-compose.sh /home/mkoniu/.config/llama-swap/radiance/flashnext.compose.yml PORT=${PORT} NAME=radiance-flashnext-unc GPUS=0,2 TP=2 WIRE=exact KVDT=i8 NGRAM=ram VISION=ram HOSTPOOL=12288 SEQS=2 NSPEC=6 MAXLEN=200000 HOSTHEAD=4096 KVRES=0 MODELDIR=/home/mkoniu/models/qwen3.8-flash-next-uncensored/radiance-iqr-v4 RADFILE=qwen3.8-next-flash-uncensored-iqr-v4.rad
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    ttl: 1800
+    aliases:
+      - "uncensored"
+      - "qwen3.8"
+      - "qwen38"
+      - "qwen3.8-flash-next"
+      - "smartest"
+
+  # Second parallel Flash-Next instance on GPUs 2+3 (2026-12-13, unlocked by 128 GB RAM upgrade).
+  # NGRAM=disk (~22 GiB RAM) so both instances fit together (~92 GiB combined, 0 swap, ~1000-1018 W peak 4-GPU).
+  # Together with #1: 4 concurrent 200k agent slots; measured 1+1 ~294 chat / ~400 code tok/s total, 2+2 ~520 chat / ~595 code total.
+  "qwen3.8-flash-next-uncensored-2":
+    name: "#1b Qwen3.8-Flash-Next Uncensored #2 - parallel (radiance, 2 GPU)"
+    description: "Second parallel Flash-Next on GPU 1+3 (radiance 2.9.0 IQR-V4, NGRAM=disk, KVDT=i8, ~19 GB RAM, 26 s start). Co-runs with #1 on GPU 0+2 for 2-4 parallel agents (200k ctx x 2 slots each)."
+    cmd: |
+      /home/mkoniu/.config/llama-swap/vllm/run-compose.sh /home/mkoniu/.config/llama-swap/radiance/flashnext.compose.yml PORT=${PORT} NAME=radiance-flashnext-unc-2 GPUS=1,3 TP=2 WIRE=exact KVDT=i8 NGRAM=disk VISION=ram HOSTPOOL=12288 SEQS=2 NSPEC=6 MAXLEN=200000 HOSTHEAD=4096 KVRES=0 MODELDIR=/home/mkoniu/models/qwen3.8-flash-next-uncensored/radiance-iqr-v4 RADFILE=qwen3.8-next-flash-uncensored-iqr-v4.rad
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    ttl: 600
+    aliases:
+      - "uncensored-2"
+      - "qwen3.8-2"
+      - "qwen38-2"
+      - "qwen3.8-flash-next-2"
+
+  # 2026-12-18: Qwen4-35B-A3B Uncensored (IQ8R-V4 + DFlash2 + runtime control vector, radiance 2.9.0, GPU 1+3).
+  # Co-runs with qwen3.8-flash-next-uncensored on GPU 0+2. 20 s cold start, 262k ctx x 8 slots.
+  # Measured: chat x1 210 tok/s, code16k x1 281 tok/s (11.2k pp/s), code16k x4 698 total tok/s (175/stream).
+  "qwen4-35b-a3b-uncensored":
+    name: "#1c Qwen4-35B-A3B Uncensored - fast agent (radiance, 2 GPU)"
+    description: "Fast uncensored coding/agent model (IQ8R-V4 + DFlash2 + control vector). radiance 2.9.0 GPU 1+3, ~210 chat / ~281 code tok/s (698 total x4), 262k ctx (8 slots), 20 s start. Reads images. Co-runs with qwen3.8 on GPU 0+2."
+    cmd: |
+      /home/mkoniu/.config/llama-swap/vllm/run-compose.sh /home/mkoniu/.config/llama-swap/radiance/qwen4-35b.compose.yml PORT=${PORT} NAME=radiance-qwen4-unc GPUS=1,3 TP=2 WIRE=exact KVDT=i8 NGRAM=ram VISION=ram SEQS=8 NSPEC=3 MAXLEN=262144
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    concurrencyLimit: 16
+    ttl: 600
+    aliases:
+      - "qwen4"
+      - "qwen4-35b"
+      - "qwen4-uncensored"
+
+  # Qwen3.6-35B-A3B FP8 na vLLM "Radiance" (fork vLLM pod R9700), karty 2+3. Wagi FP8 (lepsze niz Q5
+  # GGUF), KV bf16 (bezstratne; fp8 tutaj bez kalibracji), MTP. Temp 0.6 (Qwen: precise coding).
+  # Zmierzone: 1 agent 135-146 tok/s, 8 agentow po ~86 (~690 lacznie). llama.cpp na 1 karcie: 100-111.
+  "qwen3.6-35b-a3b":
+    name: "#2 Qwen3.6-35B-A3B Uncensored - fast agent (vLLM, 2 GPU)"
+    description: "Fast uncensored agent/coding (Huihui abliterated FP8). vLLM GPU 1+3. Target ~140-170 tok/s 1 agent. 131k ctx. Co-runs with flash-unc on GPU 0+2."
+    cmd: |
+      /home/mkoniu/.config/llama-swap/vllm/run-compose.sh /home/mkoniu/.config/llama-swap/vllm/qwen3.6-fp8.compose.yml PORT=${PORT} NAME=qwen36-vllm GPUS=1,3 TP=2 SEQS=8 KVDT=auto MAXLEN=131072 CHAT_MODEL=qwen3.6-35b-a3b
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    useModelName: qwen3.6-35b-a3b
+    ttl: 600
+    aliases:
+      - "qwen3.6"
+      - "qwen36"
+
+  # Ten sam model na 4 kartach (TP=4), do 16 agentow. Zmierzone: 1 agent 148-160, 8 po 85-100,
+  # 12 po 74-83 (~920 tok/s lacznie). Zastapil pule 4 x llama.cpp (12 po 71, 677 lacznie).
+  "qwen3.6-35b-a3b-x4":
+    name: "#2 Qwen3.6-35B-A3B Uncensored x4 - many agents (vLLM, 4 GPU)"
+    description: "Uncensored (Huihui FP8) for 8-16 agents. vLLM TP4. Target ~140-245 tok/s 1 agent. 131k ctx. Unloads everything else."
+    cmd: |
+      /home/mkoniu/.config/llama-swap/vllm/run-compose.sh /home/mkoniu/.config/llama-swap/vllm/qwen3.6-fp8.compose.yml PORT=${PORT} NAME=qwen36-vllm-x4 GPUS=0,1,2,3 TP=4 SEQS=16 KVDT=auto MAXLEN=131072 CHAT_MODEL=qwen3.6-35b-a3b-x4
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    useModelName: qwen3.6-35b-a3b
+    concurrencyLimit: 20   # llama-swap domyslnie 10 -> przy 12 agentach 2 dostawaly HTTP 429
+    ttl: 600
+    aliases:
+      - "qwen3.6-pool"
+      - "qwen36-x4"
+
+  # Pedro's helper pool (28 X 2026): Gemma 4 on cards 2+3 next to qwen3.8-flash-next-uncensored (cards 0+1),
+  # group "pedro". One instance split over two cards = more KV room -> 4 parallel agents. dio = loads straight
+  # into VRAM without filling RAM (radiance pins ~30 GB next to it). ubatch 512: the compute buffer lives in
+  # system RAM (GTT) and scales with ubatch - 2048 cost ~10 GB of RAM, 512 much less (measured 28 X).
+  "gemma-4-26b-a4b-pool":
+    name: "Gemma 4 26B-A4B pool - 2 GPU (cards 1+3), 4 agents"
+    description: "Pedro's helper agents. Co-runs with flash-unc on 0+2 (group gpu13). Cards 1+3, 4 slots x 64k ctx. Reads images."
+    env:
+      # Exact PCIe bus mapping (vulkaninfo vs amd-smi):
+      # VK0=bus 06 (HIP1, x4), VK1=bus 03 (HIP0, x8), VK2=bus 09 (HIP2, x8), VK3=bus 19 (HIP3, x4), VK4=iGPU.
+      # So HIP 1+3 (group gpu13, co-runs with qwen3.8 on HIP 0+2) = GGML_VK_VISIBLE_DEVICES=0,3.
+      - GGML_VK_VISIBLE_DEVICES=0,3
+    ttl: 600
+    cmd: |
+      /home/mkoniu/llama.cpp-b13435-vulkan/build/bin/llama-server --port ${PORT} --jinja -fa on --alias gemma-4-26b-a4b-pool
+      -m /home/mkoniu/models/gemma-4-26b-a4b/gemma-4-26B-A4B-it-Q8_0.gguf
+      --mmproj /home/mkoniu/models/gemma-4-26b-a4b/mmproj-F16.gguf
+      -md /home/mkoniu/models/gemma-4-26b-a4b/MTP/mtp-gemma-4-26B-A4B-it-Q8_0.gguf
+      --spec-type draft-mtp,ngram-mod --spec-draft-n-max 4
+      -ngl 999 --split-mode layer --ctx-size 262144 --kv-unified --parallel 4 --batch-size 2048 --ubatch-size 2048
+      --load-mode dio
+      --temp 1.0 --top-p 0.95 --top-k 64 --min-p 0
+
+
+  # 2026-12-18: DeepSeek-V4.1-Flash-1214 Uncensored on Project Maya (maya-ds4 gfx1201, IQ1_M + DSpark, 4x R9700).
+  # PSU-safe default: --gpus 0,2,1,3 --tp 2 (2 pipelined TP=2 stages, max 2 GPUs active at once, DS4_AR2=2 + DS4_AR2_DECODE=2).
+  # Measured: chat x1 73-75 tok/s, code16k x1 64-78 tok/s (2x faster than llama.cpp ROCm). Starts in ~44 s. Unloads everything else.
+  "deepseek-v4.1-flash-uncensored":
+    name: "#5 DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU (Maya TP2 safe)"
+    description: "748B MoE uncensored flagship reasoning/coding (IQ1_M + DSpark, Project Maya gfx1201, 4x R9700 TP=2x2 PSU-safe). ~73-75 chat / ~64-78 code tok/s, 32k ctx. Starts in ~44 s. Unloads everything else."
+    cmd: |
+      /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/deepseek-v4.1-tp2.json --host 127.0.0.1 --port ${PORT}
+    env:
+      - "PYTHONPATH=/home/mkoniu/project-maya"
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    ttl: 600
+    aliases:
+      - "deepseek"
+      - "deepseek-v4.1"
+      - "ds41"
+
+  # 2026-12-18: DeepSeek-V4.1-Flash-1214 Uncensored TP=4 max-speed (Project Maya maya-ds4 gfx1201, 4x R9700 true TP=4).
+  # Measured (OS-tuned + 1350 MHz MCLK / -40 mV UV, PSU-safe at 250 W/card with --prefill-chunk 2048):
+  # chat x1 93.9-101.1 tok/s, code16k x1 110.9-130.6 tok/s (cold prefill 14.8 s = 777 pp/s), 99.9-100% VRAM hit.
+  "deepseek-v4.1-flash-tp4":
+    name: "#5b DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU MAX (Maya TP4)"
+    description: "748B MoE uncensored max speed (Project Maya TP=4, 4x R9700, PSU-safe at 250 W/card). ~94-101 chat / ~111-131 code tok/s, 32k ctx. Unloads everything else."
+    cmd: |
+      /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/deepseek-v4.1-tp4.json --host 127.0.0.1 --port ${PORT}
+    env:
+      - "PYTHONPATH=/home/mkoniu/project-maya"
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    ttl: 600
+    aliases:
+      - "deepseek-tp4"
+      - "ds41-tp4"
+      - "ds41-fast"
+
+  # 2026-12-18: Mistral 5 Nano 95B Uncensored (NemoChonk-Nano-95B-A7B-Heretic MXFP4_MOE + MTP, Project Maya maya-nemochonk gfx1201, 4x R9700 TP=4).
+  # Measured: chat x1 143-160 tok/s, code16k x1 158-175 tok/s (206 tok/s bursts, cold prefill 9.9 s = 1108 pp/s), 262k ctx, 18 s start.
+  "mistral-5-nano-95b-uncensored":
+    name: "#5c Mistral 5 Nano 95B Uncensored - 4 GPU (Maya TP4)"
+    description: "95.2B MoE (6.7B active) uncensored Heretic MXFP4 + MTP (Project Maya TP=4, 4x R9700, PSU-safe at 250 W/card). ~143-160 chat / ~158-175 code tok/s, 262k ctx. Starts in ~18 s. Unloads everything else."
+    cmd: |
+      /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/mistral-5-nano-95b-tp4.json --host 127.0.0.1 --port ${PORT}
+    env:
+      - "PYTHONPATH=/home/mkoniu/project-maya"
+    proxy: http://127.0.0.1:${PORT}
+    checkEndpoint: /health
+    ttl: 600
+    aliases:
+      - "mistral"
+      - "mistral-5"
+      - "mistral-5-nano"
+      - "nemochonk"
+
+groups:
+  # 2026-12-13 (128 GB RAM): split non-overlapping 2-GPU pairs into two non-exclusive groups (swap: true inside each).
+  # gpu01 (Flash-Next #1 on cards 0+1) stays loaded alongside whichever gpu23 model is active (Flash-Next #2,
+  # Gemma 4 pool for OpenClaw Pedro, or Qwen3.6 for crypto agent). Switching between gpu23 models swaps only cards 2+3
+  # without unloading Flash-Next #1. Default-group models (qwen3.6-x4, gemma-4-26b-a4b, bielik-11b) remain exclusive
+  # and unload both groups when requested.
+  gpu02:
+    exclusive: false
+    swap: true
+    members:
+      - qwen3.8-flash-next-uncensored
+  gpu13:
+    exclusive: false
+    swap: true
+    members:
+      - qwen3.8-flash-next-uncensored-2
+      - qwen4-35b-a3b-uncensored
+      - gemma-4-26b-a4b-pool
+      - qwen3.6-35b-a3b
