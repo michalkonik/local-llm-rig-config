@@ -16,7 +16,7 @@ configs:
       models:
         qwen4-35b-a3b-uncensored:
           model: /models/${RADFILE:-qwen4-35b-a3b-iq8r-v4-df2-1215.rad}
-          aliases: ["qwen4", "qwen4-35b", "qwen4-uncensored"]
+          aliases: ["qwen4", "qwen4-35b", "qwen4-uncensored", "qwen4-35b-a3b-x4", "qwen4-x4", "qwen4-pool"]
           tp: ${TP:-2}
           tp-wire: ${WIRE:-exact}
           max-num-seqs: ${SEQS:-8}

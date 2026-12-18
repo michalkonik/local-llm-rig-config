@@ -63,7 +63,6 @@ if [[ $DO_USER -eq 1 ]]; then
   link_file "$REPO_DIR/llama-swap/llama-pool.py"                   "$TARGET_HOME/.config/llama-swap/llama-pool.py"
   link_file "$REPO_DIR/llama-swap/radiance/flashnext.compose.yml"  "$TARGET_HOME/.config/llama-swap/radiance/flashnext.compose.yml"
   link_file "$REPO_DIR/llama-swap/radiance/qwen4-35b.compose.yml"  "$TARGET_HOME/.config/llama-swap/radiance/qwen4-35b.compose.yml"
-  link_file "$REPO_DIR/llama-swap/maya/deepseek-v4.1-tp2.json"     "$TARGET_HOME/.config/llama-swap/maya/deepseek-v4.1-tp2.json"
   link_file "$REPO_DIR/llama-swap/maya/deepseek-v4.1-tp4.json"     "$TARGET_HOME/.config/llama-swap/maya/deepseek-v4.1-tp4.json"
   link_file "$REPO_DIR/llama-swap/maya/mistral-5-nano-95b-tp4.json" "$TARGET_HOME/.config/llama-swap/maya/mistral-5-nano-95b-tp4.json"
 fi

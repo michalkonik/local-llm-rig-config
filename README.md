@@ -4,17 +4,20 @@ Live, version-controlled inference configuration for a **4× AMD Radeon AI PRO R
 
 > **Security:** Zero secrets, API keys, tokens, or credentials live in this repository. All endpoints bind to `localhost` / private LAN.
 
+## Live Model Guide
+
+See [**`MODELS.md`**](MODELS.md) for the full **which-model-when decision matrix**, intelligence hierarchy (`#1 DeepSeek-V4.1` → `#2 Mistral 5 Nano` → `#3/#3b Qwen3.8` → `#4/#4b Qwen4-35B` → `#5 Bielik 11B`), measured speeds, context windows, and `gpu02`/`gpu13` co-running rules.
+
 ## Symlink Map
 
 | Repo Path | Live Target | Role |
 |---|---|---|
-| [`llama-swap/config.yaml`](llama-swap/config.yaml) | `~/.config/llama-swap/config.yaml` | `llama-swap` model catalog, aliases, and `gpu02`/`gpu13` co-running groups |
+| [`llama-swap/config.yaml`](llama-swap/config.yaml) | `~/.config/llama-swap/config.yaml` | `llama-swap` model catalog (7 active entries), aliases, and `gpu02`/`gpu13` co-running groups |
 | [`llama-swap/llama-pool.py`](llama-swap/llama-pool.py) | `~/.config/llama-swap/llama-pool.py` | Multi-instance pool wrapper for Vulkan models |
-| [`llama-swap/radiance/flashnext.compose.yml`](llama-swap/radiance/flashnext.compose.yml) | `~/.config/llama-swap/radiance/flashnext.compose.yml` | Qwen3.8-Flash-Next (`radiance:2.9.0`, dual-x8 `GPUS=0,2`, `226/283 tok/s`) |
-| [`llama-swap/radiance/qwen4-35b.compose.yml`](llama-swap/radiance/qwen4-35b.compose.yml) | `~/.config/llama-swap/radiance/qwen4-35b.compose.yml` | Qwen4-35B-A3B (`radiance:2.9.0`, `GPUS=1,3` co-running, `210/281/698 tok/s`) |
-| [`llama-swap/maya/deepseek-v4.1-tp4.json`](llama-swap/maya/deepseek-v4.1-tp4.json) | `~/.config/llama-swap/maya/deepseek-v4.1-tp4.json` | DeepSeek-V4.1-Flash-1214 (Project Maya `maya-ds4` TP=4, `101/131 tok/s`, PSU-safe at 250 W/card) |
-| [`llama-swap/maya/deepseek-v4.1-tp2.json`](llama-swap/maya/deepseek-v4.1-tp2.json) | `~/.config/llama-swap/maya/deepseek-v4.1-tp2.json` | DeepSeek-V4.1-Flash-1214 2×TP2 backup (`74/78 tok/s`) |
-| [`llama-swap/maya/mistral-5-nano-95b-tp4.json`](llama-swap/maya/mistral-5-nano-95b-tp4.json) | `~/.config/llama-swap/maya/mistral-5-nano-95b-tp4.json` | Mistral 5 Nano 95B Uncensored (Project Maya `maya-nemochonk` TP=4, `159/175 tok/s`, `262k` ctx) |
+| [`llama-swap/radiance/flashnext.compose.yml`](llama-swap/radiance/flashnext.compose.yml) | `~/.config/llama-swap/radiance/flashnext.compose.yml` | `#3`/`#3b` Qwen3.8-Flash-Next (`radiance:2.9.0`, dual-x8 `GPUS=0,2`, `199–226 / 242–283 tok/s`, 200k ctx) |
+| [`llama-swap/radiance/qwen4-35b.compose.yml`](llama-swap/radiance/qwen4-35b.compose.yml) | `~/.config/llama-swap/radiance/qwen4-35b.compose.yml` | `#4`/`#4b` Qwen4-35B-A3B (`radiance:2.9.0`, 2-GPU `238–335 tok/s` / 4-GPU `x4` `283–389 tok/s`, `3,146 tok/s` x8, 262k ctx) |
+| [`llama-swap/maya/deepseek-v4.1-tp4.json`](llama-swap/maya/deepseek-v4.1-tp4.json) | `~/.config/llama-swap/maya/deepseek-v4.1-tp4.json` | `#1` DeepSeek-V4.1-Flash-1214 (Project Maya `maya-ds4` TP=4, `94–101 / 111–131 tok/s`, 64k ctx, PSU-safe at 250 W/card) |
+| [`llama-swap/maya/mistral-5-nano-95b-tp4.json`](llama-swap/maya/mistral-5-nano-95b-tp4.json) | `~/.config/llama-swap/maya/mistral-5-nano-95b-tp4.json` | `#2` Mistral 5 Nano 95B Uncensored (Project Maya `maya-nemochonk` TP=4, `143–160 / 158–175 tok/s`, 262k ctx) |
 | [`system/sbin/gpu-tuning.sh`](system/sbin/gpu-tuning.sh) | `/usr/local/sbin/gpu-tuning.sh` | Boot GPU tuning: `250 W` cap, `COMPUTE` profile, `1350 MHz` MCLK, `-40 mV` UV, fan curve |
 | [`system/systemd/gpu-tuning.service`](system/systemd/gpu-tuning.service) | `/etc/systemd/system/gpu-tuning.service` | Applies `gpu-tuning.sh` at boot before `llama-swap` |
 | [`system/systemd/llama-swap.service`](system/systemd/llama-swap.service) | `/etc/systemd/system/llama-swap.service` | Runs `llama-swap` on `:8080` |
