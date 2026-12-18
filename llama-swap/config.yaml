@@ -226,7 +226,7 @@ models:
   # Measured: chat x1 73-75 tok/s, code16k x1 64-78 tok/s (2x faster than llama.cpp ROCm). Starts in ~44 s. Unloads everything else.
   "deepseek-v4.1-flash-uncensored":
     name: "#5 DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU (Maya TP2 safe)"
-    description: "748B MoE uncensored flagship reasoning/coding (IQ1_M + DSpark, Project Maya gfx1201, 4x R9700 TP=2x2 PSU-safe). ~73-75 chat / ~64-78 code tok/s, 32k ctx. Starts in ~44 s. Unloads everything else."
+    description: "748B MoE uncensored flagship reasoning/coding (IQ1_M + DSpark, Project Maya gfx1201, 4x R9700 TP=2x2 PSU-safe). ~73-75 chat / ~64-78 code tok/s, 64k ctx. Starts in ~44 s. Unloads everything else."
     cmd: |
       /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/deepseek-v4.1-tp2.json --host 127.0.0.1 --port ${PORT}
     env:
@@ -244,7 +244,7 @@ models:
   # chat x1 93.9-101.1 tok/s, code16k x1 110.9-130.6 tok/s (cold prefill 14.8 s = 777 pp/s), 99.9-100% VRAM hit.
   "deepseek-v4.1-flash-tp4":
     name: "#5b DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU MAX (Maya TP4)"
-    description: "748B MoE uncensored max speed (Project Maya TP=4, 4x R9700, PSU-safe at 250 W/card). ~94-101 chat / ~111-131 code tok/s, 32k ctx. Unloads everything else."
+    description: "748B MoE uncensored max speed (Project Maya TP=4, 4x R9700, PSU-safe at 250 W/card). ~94-101 chat / ~111-131 code tok/s, 64k ctx. Unloads everything else."
     cmd: |
       /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/deepseek-v4.1-tp4.json --host 127.0.0.1 --port ${PORT}
     env:

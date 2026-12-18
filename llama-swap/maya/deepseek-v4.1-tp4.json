@@ -8,7 +8,7 @@
     "--gpus", "0,2,1,3",
     "--tp", "4",
     "--reserve-mib", "768",
-    "--max-context", "32768",
+    "--max-context", "65536",
     "--prefill-chunk", "2048",
     "--dspark", "on",
     "--dspark-conf", "0.10",
