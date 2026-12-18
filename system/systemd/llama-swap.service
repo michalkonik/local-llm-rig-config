@@ -1,0 +1,18 @@
+[Unit]
+Description=llama-swap - on-demand model swapping for llama.cpp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mkoniu
+Group=mkoniu
+# Drives the local llama.cpp build; no bundled runtime.
+ExecStart=/usr/local/bin/llama-swap -config /home/mkoniu/.config/llama-swap/config.yaml -listen 0.0.0.0:8080 -watch-config
+Restart=on-failure
+RestartSec=5
+# GPU access for the swapped-in llama-server processes
+SupplementaryGroups=video render
+
+[Install]
+WantedBy=multi-user.target
