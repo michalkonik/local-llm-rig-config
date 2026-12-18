@@ -8,7 +8,7 @@
     "--gpus", "0,2,1,3",
     "--tp", "2",
     "--reserve-mib", "384",
-    "--max-context", "32768",
+    "--max-context", "65536",
     "--dspark", "on",
     "--dspark-conf", "0.10",
     "--suffix-draft", "24"
