@@ -1,0 +1,10 @@
+[Unit]
+Description=Docker bridge TCP proxy socket for llama-swap (172.17.0.1:8080 -> 127.0.0.1:8080)
+After=docker.service
+
+[Socket]
+ListenStream=172.17.0.1:8080
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

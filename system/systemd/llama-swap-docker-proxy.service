@@ -1,0 +1,8 @@
+[Unit]
+Description=Docker bridge TCP proxy for llama-swap (172.17.0.1:8080 -> 127.0.0.1:8080)
+Requires=llama-swap.service llama-swap-docker-proxy.socket
+After=llama-swap.service llama-swap-docker-proxy.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8080
+PrivateTmp=yes
