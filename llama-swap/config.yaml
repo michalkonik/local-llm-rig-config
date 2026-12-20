@@ -25,11 +25,11 @@ models:
   # =============================================================================================
   # #1 DeepSeek-V4.1-Flash-1214 Uncensored (748B MoE, IQ1_M + DSpark, Project Maya TP=4, 4 GPU)
   # Smartest model on the rig. PSU-safe at 250 W/card with --prefill-chunk 2048.
-  # Measured (vendor sampling): chat x1 94-101 tok/s, code16k x1 111-131 tok/s, 64k ctx, ~45 s start.
+  # Measured (2026-12-20, vendor sampling, DS4_INDEX_TC_GFX12=1): chat x1 97.5 tok/s, code16k x1 123.4 tok/s, 256k ctx (58 MiB KV/GPU), ~45 s start.
   # =============================================================================================
   "deepseek-v4.1-flash-tp4":
     name: "#1 DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU (Maya TP4)"
-    description: "Smartest model (748B MoE uncensored, IQ1_M + DSpark, Project Maya TP=4, 4x R9700). ~94-101 chat / ~111-131 code tok/s, 64k ctx, ~45 s start. Unloads everything else."
+    description: "Smartest model (748B MoE uncensored, IQ1_M + DSpark, Project Maya TP=4, 4x R9700). ~97.5 chat / ~123.4 code tok/s, 256k ctx, ~45 s start. Unloads everything else."
     cmd: |
       /home/mkoniu/project-maya/.venv/bin/python -m serve.server --engine maya --config /home/mkoniu/.config/llama-swap/maya/deepseek-v4.1-tp4.json --host 127.0.0.1 --port ${PORT}
     env:

@@ -8,8 +8,8 @@ This document is the single source of truth for **all 7 active models** served b
 
 | What you are doing | Pick this `llama-swap` entry | Model ID / Alias | Why |
 |---|---|---|---|
-| **Hardest reasoning, architecture, security analysis, complex debugging** | **`#1 DeepSeek-V4.1-Flash-1214 Uncensored`** | `deepseek` / `ds41` | Smartest model on the rig (748B MoE), 94–131 tok/s, 64k ctx |
-| **High intelligence + huge context (>64k) or faster heavy tasks** | **`#2 Mistral 5 Nano 95B Uncensored`** | `mistral` / `nemochonk` | Tier 2 intelligence, 262k ctx, 143–175 tok/s, loads in 18 s |
+| **Hardest reasoning, architecture, security analysis, complex debugging** | **`#1 DeepSeek-V4.1-Flash-1214 Uncensored`** | `deepseek` / `ds41` | Smartest model on the rig (748B MoE), 97.5–123.4 tok/s, 256k ctx |
+| **High intelligence + faster heavy tasks (18 s load)** | **`#2 Mistral 5 Nano 95B Uncensored`** | `mistral` / `nemochonk` | Tier 2 intelligence, 262k ctx, 143–175 tok/s, loads in 18 s |
 | **Daily driver (99% of chats, coding, Open WebUI, Hermes, OpenClaw + images)** | **`#3 Qwen3.8-Flash-Next Uncensored`** | `qwen3.8` / `uncensored` | Best balance of speed (199–283 tok/s), intelligence, vision, and 200k ctx; stays resident on GPUs `0+2` |
 | **3–4 heavy parallel Qwen3.8 agents at once** | **`#3` + `#3b Qwen3.8-Flash-Next #2`** | `qwen3.8` + `qwen3.8-2` | Runs a 2nd copy on GPUs `1+3` alongside `#3` (4 × 200k slots total) |
 | **Fast helper / sub-agents running alongside `#3 Qwen3.8` (up to 8 slots + images)** | **`#4 Qwen4-35B-A3B Uncensored`** | `qwen4` / `qwen3.6` | Co-runs on GPUs `1+3` without unloading `#3`; 238–335 tok/s x1, 743 tok/s x4, 262k ctx |
@@ -22,7 +22,7 @@ This document is the single source of truth for **all 7 active models** served b
 
 | Rank | `llama-swap` Display Name | Model ID | Key Aliases | Engine & Quant | GPUs | Context × Slots | Cold Start | Chat `x1` (tok/s) | Code 16k `x1` (tok/s) | Multi-Stream | Vision | Co-Runs With |
 |---:|---|---|---|---|---|---:|---:|---:|---:|---|---:|---|
-| **#1** | `#1 DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU (Maya TP4)` | `deepseek-v4.1-flash-tp4` | `deepseek`, `ds41`, `deepseek-v4.1`, `deepseek-v4.1-flash-uncensored` | Project Maya `maya-ds4` (IQ1_M + DSpark, TP=4) | `0,2,1,3` (4 GPU) | `64k` × 1 | ~45 s | **94–101** | **111–131** | — | No | Exclusive (unloads all) |
+| **#1** | `#1 DeepSeek-V4.1-Flash-1214 Uncensored - 4 GPU (Maya TP4)` | `deepseek-v4.1-flash-tp4` | `deepseek`, `ds41`, `deepseek-v4.1`, `deepseek-v4.1-flash-uncensored` | Project Maya `maya-ds4` (IQ1_M + DSpark, TP=4) | `0,2,1,3` (4 GPU) | `256k` × 1 | ~45 s | **97.5** | **123.4** | — | No | Exclusive (unloads all) |
 | **#2** | `#2 Mistral 5 Nano 95B Uncensored - 4 GPU (Maya TP4)` | `mistral-5-nano-95b-uncensored` | `mistral`, `mistral-5`, `nemochonk` | Project Maya `maya-nemochonk` (Heretic MXFP4 + MTP, TP=4) | `0,2,1,3` (4 GPU) | `262k` × 1 | ~18 s | **143–160** | **158–175** *(206 peak)* | — | No | Exclusive (unloads all) |
 | **#3** | `#3 Qwen3.8-Flash-Next Uncensored - flagship (radiance, 2 GPU)` | `qwen3.8-flash-next-uncensored` | `qwen3.8`, `uncensored`, `smartest` | Radiance `2.9.0` (IQR-V4, adaptive+hybrid draft, `NGRAM=ram`) | `0,2` (2× x8) | `200k` × 2 | ~26 s | **199–226** | **242–283** | `379–393` (x2) | **Yes** | **`#3b` or `#4`** (`gpu13`) |
 | **#3b** | `#3b Qwen3.8-Flash-Next Uncensored #2 - parallel (radiance, 2 GPU)` | `qwen3.8-flash-next-uncensored-2` | `qwen3.8-2`, `uncensored-2` | Radiance `2.9.0` (IQR-V4, `NGRAM=disk`) | `1,3` (2× x4) | `200k` × 2 | ~26 s | **145–175** | **~200** | `~294–595` (with `#3`) | **Yes** | **`#3`** (`gpu02`) |
@@ -48,7 +48,7 @@ This document is the single source of truth for **all 7 active models** served b
                                        ▼
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │ Exclusive Group (automatically unloads both gpu02 and gpu13 when requested)   │
-│ • #1  DeepSeek-V4.1-Flash-1214 (4 GPU TP=4, 64k ctx)                          │
+│ • #1  DeepSeek-V4.1-Flash-1214 (4 GPU TP=4, 256k ctx)                         │
 │ • #2  Mistral 5 Nano 95B       (4 GPU TP=4, 262k ctx)                         │
 │ • #4b Qwen4-35B-A3B x4         (4 GPU TP=4, 16 slots × 262k ctx)              │
 │ • #5  Bielik 11B               (1 GPU Vulkan, 32k ctx)                        │
@@ -61,14 +61,14 @@ This document is the single source of truth for **all 7 active models** served b
 
 ### `#1` DeepSeek-V4.1-Flash-1214 Uncensored (`deepseek-v4.1-flash-tp4`)
 - **Config:** [`llama-swap/maya/deepseek-v4.1-tp4.json`](llama-swap/maya/deepseek-v4.1-tp4.json)
-- **Key settings:** `--gpus 0,2,1,3 --tp 4 --max-context 65536 --prefill-chunk 2048 --spec-tokens 3` (DSpark speculative decoding).
-- **Why this setup:** `65536` context fits 100% in 128 GB VRAM with **0 MB GTT spillover** and handles tool-heavy Open WebUI sessions without context-overflow errors. `--prefill-chunk 2048` prevents 4-GPU transient power spikes from tripping the PSU at `250 W/card`.
+- **Key settings:** `--gpus 0,2,1,3 --tp 4 --max-context 262144 --prefill-chunk 2048 --dspark on --suffix-draft 10` + `DS4_INDEX_TC_GFX12=1` (RDNA 4 WMMA indexer).
+- **Why this setup:** DeepSeek-V4.1's FP4 compressed KV across 4 KV source layers uses only **58.1 MiB/GPU** at `262144` (256k) context (0 MB GTT spillover, 14,191/15,360 experts in VRAM, 45 s load). Enabling `DS4_INDEX_TC_GFX12=1` lifted `chat x1` from 90.4 → **97.5 tok/s** (+7.9%), `code16k x1` from 108.9 → **123.4 tok/s** (+13.3%), and 11.5k-token prefill from 728 → **800 pp/s** (+9.9%). `--prefill-chunk 2048` prevents 4-GPU transient power spikes from tripping the PSU at `250 W/card`.
 - **Note:** The older `#5` TP2-safe fallback (`deepseek-v4.1-tp2.json`) was retired once TP4 proved PSU-safe and 35–65% faster.
 
 ### `#2` Mistral 5 Nano 95B Uncensored (`mistral-5-nano-95b-uncensored`)
 - **Config:** [`llama-swap/maya/mistral-5-nano-95b-tp4.json`](llama-swap/maya/mistral-5-nano-95b-tp4.json)
 - **Key settings:** `--gpus 0,2,1,3 --tp 4 --max-context 262144` (Heretic MXFP4_MOE + MTP + lookup).
-- **Why this setup:** Bridges the gap between DeepSeek-V4.1 (64k ctx, 94–101 tok/s) and Qwen3.8 (200k ctx, 200+ tok/s) with a huge 262k window and 18 s cold start.
+- **Why this setup:** Bridges the gap between DeepSeek-V4.1 (256k ctx, ~97.5–123.4 tok/s, 45 s load) and Qwen3.8 (200k ctx, 200+ tok/s) with a 262k window and 18 s cold start.
 
 ### `#3` & `#3b` Qwen3.8-Flash-Next Uncensored (`qwen3.8-flash-next-uncensored` & `-2`)
 - **Config:** [`llama-swap/radiance/flashnext.compose.yml`](llama-swap/radiance/flashnext.compose.yml)
